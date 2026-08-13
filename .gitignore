@@ -39,3 +39,12 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# Vendored at build time from node_modules — see scripts/vendor-tesseract.mjs
+/public/tesseract/
+.env.local
+
+# Real bills used as accuracy fixtures. Never committed: they carry a customer's name,
+# a seller PAN and a purchase history. `scripts/fixtures/bills.json` records the expected
+# values, which are safe to track; the photographs stay local.
+test-bills/

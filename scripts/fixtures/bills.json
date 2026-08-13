@@ -1,0 +1,41 @@
+[
+  {
+    "name": "bhat-bhateni thermal, creased, dark table",
+    "image": "test-bills/bb-1034.jpg",
+    "note": "Abbreviated tax invoice. Tender equals the net amount, which is what makes it a trap.",
+    "expect": {
+      "sellerPan": "300142084",
+      "billNo": "SI1223234-PAT-082/83",
+      "billDate": "25/03/2083",
+      "total": 1034,
+      "itemCount": 3,
+      "itemsSum": 1034
+    }
+  },
+  {
+    "name": "bhat-bhateni thermal, single line item",
+    "image": "test-bills/bb-1189.jpg",
+    "note": "Rate, item amount and net amount are all 1189.00 — a wrong pick is invisible here.",
+    "expect": {
+      "sellerPan": "300142084",
+      "billNo": "SI70766-PAT-083/84",
+      "billDate": "20/04/2083",
+      "total": 1189,
+      "itemCount": 1,
+      "itemsSum": 1189
+    }
+  },
+  {
+    "name": "al noor optical, handwritten on a printed pad",
+    "image": "test-bills/optical-5400.jpg",
+    "note": "Values in pen. TOTAL 5400 against ADVANCE 2000 and BALANCE 3400; the date is AD, not BS.",
+    "expect": {
+      "sellerPan": "136692342",
+      "billNo": "727",
+      "billDate": "7/8/2026",
+      "total": 5400,
+      "itemCount": 2,
+      "itemsSum": 5400
+    }
+  }
+]

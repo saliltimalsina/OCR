@@ -1,26 +1,405 @@
 @import "tailwindcss";
 
+/* Design tokens live in design/tokens.css as the source of truth. They are
+   restated here as Tailwind theme variables so utilities pick them up. Keep the
+   two in sync — tokens.css is the document, this is the wiring. */
+
+@theme {
+  /*
+    Three surfaces, and they must be visibly three.
+    `paper-100` is the page ground, `paper-0` is a raised card, and `paper-inset` is a well —
+    darker than the card it sits inside, so a search field or an image slot reads as carved in
+    rather than stacked on. There was no inset surface at all before, which is why every
+    control looked like a card and the whole page read flat.
+  */
+  --color-paper-0: #FFFFFF;
+  --color-paper-50: #FBFBFA;
+  --color-paper-100: #F7F7F5;
+  --color-paper-200: #EAEAE6;
+  --color-paper-300: #D6D5CE;
+  --color-paper-inset: #EDEDE9;
+
+  /*
+    The edge on a raised card. Transparent in light, a hairline in dark.
+
+    It exists as a token because the two themes genuinely disagree. In light, a fill
+    change alone separates a card from the ground and adding a border on top is the
+    "everything looks like a wireframe" failure. On a near-black ground a one-step
+    fill needs help, and the hairline is what stops cards dissolving into the page.
+    Making it a token keeps that difference in the palette, where theme differences
+    belong, instead of in a dark-only rule that restyles a component.
+  */
+  --color-card-edge: transparent;
+
+  --color-ink-900: #191712;
+  --color-ink-700: #423E35;
+  --color-ink-500: #6B6559;
+  --color-ink-400: #8F8879;
+
+  /* Crimson is RESERVED for the prize programme. Not a general accent, and
+     never an error colour — see design/tokens.css. */
+  --color-crimson-50: #FDF2F3;
+  --color-crimson-100: #F8DDE1;
+  --color-crimson-500: #C8102E;
+  --color-crimson-600: #A80C25;
+  --color-crimson-700: #86081C;
+
+  /*
+    A panel *on* a full-strength crimson card — the claim checklist on `/prizes`, the
+    countdown chips.
+
+    Deliberately an alpha over the card rather than a step on the crimson ramp, and it is
+    the same value in both themes. The ramp cannot do this job: `crimson-600` is darker
+    than `crimson-500` in light and *lighter* in dark, because those steps are tuned for
+    text on a dark ground rather than for fills. A panel that sits one step down in light
+    and one step up in dark is a different object in each theme. A fixed white alpha
+    lightens the card by the same amount either way.
+
+    It exists as a token because it was a bare `bg-white/15` written inline on the one card
+    meant to be this app's showcase moment — the value was right, it just had no name.
+  */
+  --color-crimson-panel: rgb(255 255 255 / 0.16);
+
+  --color-blue-50: #EEF3FC;
+  --color-blue-500: #003893;
+  --color-blue-600: #002A6E;
+
+  --color-ok-fg: #1C6B3E;
+  --color-ok-bg: #E9F5EE;
+  --color-warn-fg: #8A5200;
+  --color-warn-bg: #FCF4E2;
+  --color-off-fg: #6B6559;
+  --color-off-bg: #F0EFEA;
+  --color-prize-fg: #8A6200;
+  --color-prize-bg: #FCF6E3;
+
+  /*
+    Radius tracks the size of the thing. One radius for chips, controls and cards is on every
+    list of tells for machine-made design, and it was exactly what this had: 16px everywhere.
+  */
+  --radius-chip: 999px;
+  --radius-control: 10px;
+  --radius-card: 20px;
+  --radius-pill: 999px;
+
+  --shadow-low: 0 1px 2px rgb(28 27 24 / 0.05);
+  --shadow-mid: 0 2px 8px rgb(28 27 24 / 0.07), 0 1px 2px rgb(28 27 24 / 0.04);
+  --shadow-high: 0 12px 32px rgb(28 27 24 / 0.10), 0 2px 6px rgb(28 27 24 / 0.05);
+}
+
+/* ============================================================
+   DARK
+   Tokens only — never style a component inside these blocks, or
+   it stops applying in the other theme. Guarded so an explicit
+   light choice beats a dark OS, and the explicit dark choice
+   beats a light OS.
+   ============================================================ */
+
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
+/* ============================================================
+   DARK
+   The dark palette's *values* live exactly once, as `--dark-*`
+   on :root. Two thin blocks then remap `--color-*` onto them:
+   one for a dark OS with no explicit choice, one for the
+   explicit choice.
+
+   This shape exists because the previous one had the full
+   palette written out twice, and the two copies drifted the
+   moment a token was added — `--color-paper-inset` went into
+   the [data-theme] copy and not the media copy, so a
+   system-dark browser with no stamp fell through to the light
+   cream value and rendered a cream card with white text on it.
+   Values in one place makes that specific failure impossible.
+   ============================================================ */
+
+/*
+  The dark palette is NEUTRAL, and the light one stays cream. They are not two
+  tints of one hue and they are not meant to be.
+
+  The old dark palette was the cream palette with the lightness inverted, which
+  gave a brown ground (#100F0C) and a browner card (#23211A). Warm near-blacks
+  read as muddy rather than as dark, and a card that is separated from the ground
+  by warmth rather than by a step reads as a smudge. Neutral, with a clear step
+  between ground and card, is what makes surfaces legible at these levels.
+
+  Separation here is a *step plus a border*, not a shadow. Shadows do almost
+  nothing on a near-black ground — they were the only separator before, which is
+  why every dark card floated.
+*/
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --dark-paper-0: #17171A;    /* card — a clear step above the ground */
+  --dark-paper-50: #121215;   /* hover, one notch back toward the ground */
+  --dark-paper-100: #0A0A0B;  /* page ground */
+  --dark-paper-200: #26262B;  /* hairline borders and dividers */
+  --dark-paper-300: #3A3A41;
+  --dark-paper-inset: #08080A; /* wells — below the ground, so they read carved in */
+  --dark-card-edge: #26262B;
+
+  --dark-ink-900: #F4F4F5;
+  --dark-ink-700: #D4D4D8;
+  --dark-ink-500: #A1A1AA;
+  --dark-ink-400: #71717A;
+
+  /* Crimson keeps its own warmth — it is the one hue that should not go neutral. */
+  --dark-crimson-50: #240E14;
+  --dark-crimson-100: #3D1119;
+  --dark-crimson-500: #E8455F;
+  --dark-crimson-600: #F2647A;
+  --dark-crimson-700: #F890A1;
+
+  --dark-blue-50: #0F1726;
+  --dark-blue-500: #7FA9F0;
+  --dark-blue-600: #A6C4F6;
+
+  /* Status tints sit on the neutral ground now, so their grounds lost the brown. */
+  --dark-ok-fg: #5CD68A;
+  --dark-ok-bg: #0E2016;
+  --dark-warn-fg: #E9B45C;
+  --dark-warn-bg: #241B0C;
+  --dark-off-fg: #A1A1AA;
+  --dark-off-bg: #1C1C20;
+  --dark-prize-fg: #E2C069;
+  --dark-prize-bg: #221D0D;
+
+  --dark-shadow-low: 0 1px 2px rgb(0 0 0 / 0.5);
+  --dark-shadow-mid: 0 2px 8px rgb(0 0 0 / 0.55), 0 1px 2px rgb(0 0 0 / 0.4);
+  --dark-shadow-high: 0 12px 32px rgb(0 0 0 / 0.65), 0 2px 6px rgb(0 0 0 / 0.45);
 }
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
+@layer base {
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --color-paper-0: var(--dark-paper-0);
+      --color-paper-50: var(--dark-paper-50);
+      --color-paper-100: var(--dark-paper-100);
+      --color-paper-200: var(--dark-paper-200);
+      --color-paper-300: var(--dark-paper-300);
+      --color-paper-inset: var(--dark-paper-inset);
+      --color-card-edge: var(--dark-card-edge);
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+      --color-ink-900: var(--dark-ink-900);
+      --color-ink-700: var(--dark-ink-700);
+      --color-ink-500: var(--dark-ink-500);
+      --color-ink-400: var(--dark-ink-400);
+
+      --color-crimson-50: var(--dark-crimson-50);
+      --color-crimson-100: var(--dark-crimson-100);
+      --color-crimson-500: var(--dark-crimson-500);
+      --color-crimson-600: var(--dark-crimson-600);
+      --color-crimson-700: var(--dark-crimson-700);
+
+      --color-blue-50: var(--dark-blue-50);
+      --color-blue-500: var(--dark-blue-500);
+      --color-blue-600: var(--dark-blue-600);
+
+      --color-ok-fg: var(--dark-ok-fg);
+      --color-ok-bg: var(--dark-ok-bg);
+      --color-warn-fg: var(--dark-warn-fg);
+      --color-warn-bg: var(--dark-warn-bg);
+      --color-off-fg: var(--dark-off-fg);
+      --color-off-bg: var(--dark-off-bg);
+      --color-prize-fg: var(--dark-prize-fg);
+      --color-prize-bg: var(--dark-prize-bg);
+
+      --shadow-low: var(--dark-shadow-low);
+      --shadow-mid: var(--dark-shadow-mid);
+      --shadow-high: var(--dark-shadow-high);
+    }
+  }
+
+  :root[data-theme="dark"] {
+    --color-paper-0: var(--dark-paper-0);
+    --color-paper-50: var(--dark-paper-50);
+    --color-paper-100: var(--dark-paper-100);
+    --color-paper-200: var(--dark-paper-200);
+    --color-paper-300: var(--dark-paper-300);
+    --color-paper-inset: var(--dark-paper-inset);
+    --color-card-edge: var(--dark-card-edge);
+
+    --color-ink-900: var(--dark-ink-900);
+    --color-ink-700: var(--dark-ink-700);
+    --color-ink-500: var(--dark-ink-500);
+    --color-ink-400: var(--dark-ink-400);
+
+    --color-crimson-50: var(--dark-crimson-50);
+    --color-crimson-100: var(--dark-crimson-100);
+    --color-crimson-500: var(--dark-crimson-500);
+    --color-crimson-600: var(--dark-crimson-600);
+    --color-crimson-700: var(--dark-crimson-700);
+
+    --color-blue-50: var(--dark-blue-50);
+    --color-blue-500: var(--dark-blue-500);
+    --color-blue-600: var(--dark-blue-600);
+
+    --color-ok-fg: var(--dark-ok-fg);
+    --color-ok-bg: var(--dark-ok-bg);
+    --color-warn-fg: var(--dark-warn-fg);
+    --color-warn-bg: var(--dark-warn-bg);
+    --color-off-fg: var(--dark-off-fg);
+    --color-off-bg: var(--dark-off-bg);
+    --color-prize-fg: var(--dark-prize-fg);
+    --color-prize-bg: var(--dark-prize-bg);
+
+    --shadow-low: var(--dark-shadow-low);
+    --shadow-mid: var(--dark-shadow-mid);
+    --shadow-high: var(--dark-shadow-high);
   }
 }
 
+/* ============================================================
+   SCRIPT-AWARE TYPE
+   Devanagari and Latin do not share metrics. Never give them the
+   same line-height.
+
+   Latin is Helvetica; Devanagari cannot be, because Helvetica has
+   no Devanagari at all. Setting it globally would leave every
+   Nepali string — the default language — to whatever the operating
+   system happens to substitute, which is where collapsed conjuncts
+   and dropped matras come from. So the split below is not a
+   preference, it is the only correct way to honour the choice.
+
+   "Helvetica" on the web is a system stack rather than one face:
+   macOS and iOS have it, Windows substitutes Arial, and Linux
+   resolves to Liberation or Nimbus Sans. The look therefore varies
+   by platform in a way a self-hosted webfont would not. That is
+   inherent to asking for Helvetica — it is licensed and not
+   servable — not a defect in the stack.
+   ============================================================ */
+
+:root {
+  --font-latin: "Helvetica Neue", Helvetica, Arial, ui-sans-serif, system-ui, sans-serif;
+  --font-deva: var(--font-anek-deva), "Noto Sans Devanagari", "Nirmala UI", sans-serif;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+}
+
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background: var(--color-paper-100);
+  color: var(--color-ink-900);
+}
+
+/* Latin: normal leading. */
+html[lang="en"] body {
+  font-family: var(--font-latin);
+  line-height: 1.5;
+}
+
+/* Devanagari: ~15% more leading for the shirorekha above and matras below,
+   ~6% larger optical size, and zero tracking always. */
+html[lang="ne"] body {
+  font-family: var(--font-deva);
+  line-height: 1.72;
+  font-size: 1.06rem;
+  letter-spacing: 0;
+}
+
+/* Inline script switches — merchant names and PANs stay Latin in the Nepali UI
+   because they are transcribed from the printed bill. */
+[lang="en"] {
+  font-family: var(--font-latin);
+  letter-spacing: normal;
+}
+[lang="ne"] {
+  font-family: var(--font-deva);
+  letter-spacing: 0;
+}
+
+html[lang="ne"] h1 { line-height: 1.45; }
+html[lang="ne"] h2,
+html[lang="ne"] h3 { line-height: 1.55; }
+
+/* Any column of digits gets tabular figures. Non-negotiable for money, PAN and
+   coupon numbers. */
+.tabular {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1, "lnum" 1;
+}
+
+/* Uppercase Latin labels only. Devanagari must never be tracked. */
+.label {
+  font-size: 0.6875rem;
+  font-weight: 650;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+}
+html[lang="ne"] .label {
+  letter-spacing: 0;
+  text-transform: none;
+  font-size: 0.8125rem;
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-blue-500);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* ============================================================
+   MONEY
+   Amounts are this product's subject, so they get a treatment
+   rather than being body text at a larger size.
+
+   No second typeface: the app renders Devanagari numerals
+   (५,४००) whenever the locale is Nepali, and a Latin display
+   face would not cover them — the hero would silently change
+   family with the language toggle, which is worse than one
+   family used well. What actually reads as care here is metric:
+   tabular figures so columns of amounts line up and a hero
+   number that does not reflow as it changes, plus tighter
+   optical spacing at display sizes.
+   ============================================================ */
+
+/* `.tabular` already exists above and is the canonical rule — do not redefine it here. */
+
+.money-hero {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+  /* Devanagari takes no tracking; Latin at display size needs a little negative. */
+  letter-spacing: -0.02em;
+  line-height: 1.05;
+}
+
+:lang(ne) .money-hero {
+  letter-spacing: 0;
+}
+
+/* ============================================================
+   STICKY ACTION BAR
+   One derived height for the fixed confirm bar, and the clearance
+   every scrolling column above it needs.
+
+   The review screen had two hand-tuned guesses at this (`pb-32`
+   and `pb-24`), which is two chances to be wrong and no way to
+   correct both at once. The Nepali line-height is ~15% larger and
+   the optical size ~6% larger, so a bar sized in rem in one
+   language overlaps the last control in the other — the value is
+   therefore stated per script, in the same place as the rest of
+   the script-aware metrics.
+   ============================================================ */
+
+:root {
+  --action-bar-h: 5.25rem;
+}
+html[lang="ne"] {
+  --action-bar-h: 6rem;
+}
+
+/* Clearance above the bar: its height plus a comfortable gap. */
+.pb-action-bar {
+  padding-bottom: calc(var(--action-bar-h) + 1.5rem);
+}
+
+/* Headings should break where a person would break them. */
+h1, h2, h3 {
+  text-wrap: balance;
 }

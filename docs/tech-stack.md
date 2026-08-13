@@ -106,6 +106,29 @@ Sambat; return `null` rather than guessing. Schema returns the four form fields 
 Rate-limit tier 3 hard. It is a shared free quota, and one abusive client exhausts it for
 everyone.
 
+### Self-host Tesseract's runtime
+
+Not optional. Left at its defaults, tesseract.js fetches the worker, the wasm core and the
+language data from **cdn.jsdelivr.net** — roughly 15 MB on a cold start. That breaks the
+offline promise, leaks the fact that a user is scanning to a third party on every cold start,
+and costs real money on Nepali mobile data.
+
+`scripts/vendor-tesseract.mjs` copies them out of node_modules at build time into
+`public/tesseract/` (gitignored, regenerated on `prebuild`), and the service worker serves
+`/tesseract/*` cache-first. Two size wins fall out of it:
+
+- **LSTM-only engine** (`oem: 1`) — the legacy engine is useless on printed receipts, and
+  dropping it allows the smaller core build.
+- **`4.0.0_best_int` language data** — 3.1 MB for English against 10 MB for the default,
+  while being the *more* accurate model rather than the less.
+
+First scan: **~9.4 MB from our own origin**, once. Every scan afterwards is fully offline.
+
+The standalone `.wasm` files are deliberately not vendored — the binary is inlined in each
+`.wasm.js`, verified by removing them and re-running `npm run ocr`. All three SIMD variants
+must be present though, since tesseract.js picks one from runtime feature detection and a
+device reporting relaxed-SIMD support will 404 on a simd-only deployment.
+
 **Then validate. Always.** Tesseract and the model both fail the same way — a plausible
 wrong number. That is exactly what §4 catches. Never render an extracted value without
 validating first.

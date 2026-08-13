@@ -1,0 +1,16 @@
+{
+  "name": "Bill — तपाईंका सबै बिल, एकै ठाउँमा",
+  "short_name": "Bill",
+  "description": "Save cash bills, enroll them in the taxpayer prize programme, and never miss a claim deadline. An independent service, not affiliated with the Government of Nepal.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#F4F2ED",
+  "theme_color": "#F4F2ED",
+  "lang": "ne",
+  "dir": "ltr",
+  "icons": [
+    { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },
+    { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "maskable" }
+  ]
+}

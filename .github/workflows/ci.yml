@@ -1,0 +1,22 @@
+name: CI
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      # The rules engine decides whether the product is correct, so it gates every
+      # push. Lint and build catch the rest.
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build
