@@ -32,6 +32,15 @@ interface Item {
   billId: string | null;
   name: string;
   state: ItemState;
+  /**
+   * 0-1 through this bill's own read.
+   *
+   * The bills are read one at a time and each takes seconds, so without this the row said
+   * only "Reading" for the whole run — the same flat state the single-bill screen was
+   * criticised for, five times over. `readAndApply` was already being called with no
+   * progress callback at all here.
+   */
+  ratio?: number;
 }
 
 export function BulkUpload({ paymentMethod }: { paymentMethod: PaymentMethod }) {
@@ -93,9 +102,11 @@ export function BulkUpload({ paymentMethod }: { paymentMethod: PaymentMethod }) 
     // fight over one wasm worker and the device's memory.
     for (const [index, billId] of saved.entries()) {
       if (!billId) continue;
-      update(index, { state: 'reading' });
+      update(index, { state: 'reading', ratio: 0 });
       try {
-        const result = await readAndApply(billId);
+        const result = await readAndApply(billId, {
+          onProgress: (progress) => update(index, { ratio: progress.overall }),
+        });
         update(index, { state: result.outcome === 'ok' ? 'done' : 'needs-you' });
       } catch {
         // The photo is saved either way; a failed read is a bill to type, not a bill lost.
@@ -158,10 +169,27 @@ export function BulkUpload({ paymentMethod }: { paymentMethod: PaymentMethod }) 
                 >
                   {item.state === 'needs-you' ? t('bulkNeedsYou') : t('bulkDone')}
                 </Link>
-              ) : (
-                <span className="label shrink-0 text-ink-400">
-                  {item.state === 'reading' ? t('bulkReading') : t('bulkQueued')}
+              ) : item.state === 'reading' ? (
+                /* A per-bill meter, so a five-bill run shows movement on the one being read
+                   instead of five identical "Reading" labels. */
+                <span className="flex shrink-0 items-center gap-2">
+                  <span
+                    role="progressbar"
+                    aria-valuenow={Math.round((item.ratio ?? 0) * 100)}
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    aria-label={t('bulkReading')}
+                    className="block h-1.5 w-16 overflow-hidden rounded-chip bg-paper-300/50"
+                  >
+                    <span
+                      className="block h-full rounded-chip bg-crimson-500 transition-[width] duration-300"
+                      style={{ width: `${Math.round((item.ratio ?? 0) * 100)}%` }}
+                    />
+                  </span>
+                  <span className="label text-ink-400">{t('bulkReading')}</span>
                 </span>
+              ) : (
+                <span className="label shrink-0 text-ink-400">{t('bulkQueued')}</span>
               )}
             </li>
           ))}

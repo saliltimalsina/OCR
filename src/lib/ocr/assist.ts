@@ -46,7 +46,21 @@ function cleanItems(raw: RawFields['items']): BillItem[] {
     .filter((item) => item.name.length > 0);
 }
 
-export type AssistError = 'not-configured' | 'rate-limited' | 'failed' | 'too-large';
+export type AssistError =
+  | 'not-configured' | 'rate-limited' | 'failed' | 'too-large'
+  /** The request outlived its budget — see `ASSIST_TIMEOUT_MS`. */
+  | 'timed-out';
+
+/**
+ * How long the model gets before the device read stands on its own.
+ *
+ * There was no limit at all, and the call sits inside a `Promise.all` in the pipeline, so a
+ * dropped mobile connection hung the whole read indefinitely with the progress bar frozen —
+ * the only way out was reloading the page. The route's own ceiling is 60s (`maxDuration` in
+ * api/extract), so a request still running at 45s is one whose answer is not worth the wait:
+ * the on-device read has almost always finished by then and is a complete result on its own.
+ */
+export const ASSIST_TIMEOUT_MS = 45_000;
 
 export interface AssistResult {
   fields: BillFields;
@@ -162,7 +176,10 @@ export function isAssistAvailable(): Promise<boolean> {
   return availability;
 }
 
-export async function assistedRead(image: Blob): Promise<AssistResult> {
+export async function assistedRead(
+  image: Blob,
+  options: { signal?: AbortSignal } = {},
+): Promise<AssistResult> {
   // Send the same enhanced, upright-sized copy the local reader uses, not the original.
   // Smaller upload, and consistent input between the two paths.
   const prepared = await prepareImage(image, { maxEdge: OCR_MAX_EDGE, enhance: false });
@@ -170,7 +187,28 @@ export async function assistedRead(image: Blob): Promise<AssistResult> {
   const form = new FormData();
   form.append('image', prepared.blob, 'bill.jpg');
 
-  const response = await fetch('/api/extract', { method: 'POST', body: form });
+  /*
+    Bounded, and the caller may bound it further.
+
+    An abort is reported as its own kind rather than as a generic failure: the pipeline
+    falls back to the device read either way, but "the server took too long" and "the
+    server refused" are different things to tell someone, and only one of them is worth
+    retrying immediately.
+  */
+  const timeout = AbortSignal.timeout(ASSIST_TIMEOUT_MS);
+  const signal = options.signal
+    ? AbortSignal.any([options.signal, timeout])
+    : timeout;
+
+  let response: Response;
+  try {
+    response = await fetch('/api/extract', { method: 'POST', body: form, signal });
+  } catch (cause) {
+    if (cause instanceof DOMException && cause.name === 'TimeoutError') {
+      throw new AssistFailure('timed-out');
+    }
+    throw new AssistFailure('failed', cause instanceof Error ? cause.message : undefined);
+  }
 
   if (!response.ok) {
     const body = (await response.json().catch(() => ({}))) as {

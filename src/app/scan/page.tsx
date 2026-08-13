@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { AppShell } from '@/components/AppShell';
 import { BackLink, Button, Card, LinkButton, Notice, SectionLabel } from '@/components/ui';
@@ -30,6 +30,19 @@ const PORTAL_URL = 'https://prize.ird.gov.np';
 export default function ScanPage() {
   const { t } = useI18n();
   const [method, setMethod] = useState<PaymentMethod | null>(null);
+
+  /*
+    Warm the OCR bundle as soon as this screen opens.
+
+    It was only bound to `onMouseEnter` and `onFocus` on the capture button, which is a
+    desktop-only trigger: phones have no hover, so on the platform the whole flow is designed
+    around the prewarm effectively never ran, and the wasm load landed inside the read where
+    the user is watching a progress bar. Opening this screen is a strong enough signal of
+    intent — a scan is the only thing here.
+  */
+  useEffect(() => {
+    prewarm();
+  }, []);
 
   return (
     /*

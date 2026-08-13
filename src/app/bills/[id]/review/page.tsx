@@ -6,8 +6,9 @@ import { AppShell } from '@/components/AppShell';
 import { FieldRow } from '@/components/review/FieldRow';
 import { ItemList } from '@/components/review/ItemList';
 import { CategoryPicker } from '@/components/review/CategoryPicker';
+import { ScanningView } from '@/components/review/ScanningView';
 import {
-  BackLink, Button, Card, LinkButton, Notice, Progress, ScreenLoading, ScreenNotFound,
+  BackLink, Button, LinkButton, Notice, ScreenLoading, ScreenNotFound,
 } from '@/components/ui';
 import { useI18n } from '@/lib/i18n/provider';
 import { useBill, useBillImage } from '@/lib/store/hooks';
@@ -16,7 +17,8 @@ import {
 } from '@/lib/store/bills';
 import { readAndApply } from '@/lib/ocr/pipeline';
 import { assistedRead, AssistFailure } from '@/lib/ocr/assist';
-import type { ReadProgress } from '@/lib/ocr/readBill';
+import type { FoundField, ReadProgress } from '@/lib/ocr/readBill';
+import type { Box } from '@/lib/image/document';
 import { prepareImage, type Rotation } from '@/lib/image/prepare';
 import { assess } from '@/lib/rules';
 import { adToBs, formatBs } from '@/lib/rules/bs-date';
@@ -51,6 +53,21 @@ export default function ReviewPage({ params }: { params: Promise<{ id: string }>
   const [imageBlob, setImageBlob] = useState<Blob>();
 
   const [ocr, setOcr] = useState<ReadProgress | null>(null);
+  /**
+   * The parts of the read that persist rather than replace.
+   *
+   * Every one of these arrives on a single event and then has to survive the dozens that
+   * follow. `rotation` is sent once, when orientation settles. `lines` is sent once per
+   * engine pass — reading it straight off the latest event made the boxes flash and vanish,
+   * because the very next progress tick carries none. And `found` must only ever grow: the
+   * engines run in sequence, and the second finding fewer fields does not un-find the
+   * first's. Folded here, in the handler that receives the stream.
+   */
+  const [scan, setScan] = useState<{
+    rotation: number;
+    lines: Box[];
+    found: FoundField[];
+  }>({ rotation: 0, lines: [], found: [] });
   const [rotating, setRotating] = useState(false);
   const [assisting, setAssisting] = useState(false);
   const [assistError, setAssistError] = useState<string | null>(null);
@@ -66,6 +83,15 @@ export default function ReviewPage({ params }: { params: Promise<{ id: string }>
   const [duplicateId, setDuplicateId] = useState<string | null>(null);
   const [zoomed, setZoomed] = useState<BBox | null>(null);
   const started = useRef(false);
+  /**
+   * The user's way out of the wait.
+   *
+   * `readAndApply` already checks `isCancelled` between every step, so stopping the read is
+   * a matter of flipping this — there was simply nothing on screen to flip it, and reloading
+   * the page was the only escape from a read that stalled.
+   */
+  const abandoned = useRef(false);
+  const [stopped, setStopped] = useState(false);
   // `t` is re-created when the locale changes. Depending on it inside the read effect
   // would restart an in-flight read on a language switch, so the read reaches it through
   // a ref that is updated in its own effect rather than during render.
@@ -120,8 +146,21 @@ export default function ReviewPage({ params }: { params: Promise<{ id: string }>
 
       try {
         const result = await readAndApply(id, {
-          onProgress: (progress) => !cancelled && setOcr(progress),
-          isCancelled: () => cancelled,
+          onProgress: (progress) => {
+            if (cancelled) return;
+            setOcr(progress);
+            setScan((previous) => ({
+              rotation: progress.rotation ?? previous.rotation,
+              // A later pass replaces the batch wholesale — it is a better reading of the
+              // same photo, not more of the same one.
+              lines: progress.lines ?? previous.lines,
+              found: progress.found
+                ? [...new Set([...previous.found, ...progress.found])]
+                : previous.found,
+            }));
+          },
+          // Either the screen went away, or the user chose to type it in themselves.
+          isCancelled: () => cancelled || abandoned.current,
         });
         if (cancelled) return;
 
@@ -129,7 +168,11 @@ export default function ReviewPage({ params }: { params: Promise<{ id: string }>
           setAssistError(
             result.assistFailure.kind === 'rate-limited'
               ? rateLimitMessage(result.assistFailure, translate.current)
-              : translate.current('assistFellBack'),
+              // A slow network is a different message from a refusal, and it is the one
+              // people on Nepali mobile data will actually hit.
+              : result.assistFailure.kind === 'timed-out'
+                ? translate.current('assistTimedOut')
+                : translate.current('assistFellBack'),
           );
         }
 
@@ -276,19 +319,20 @@ export default function ReviewPage({ params }: { params: Promise<{ id: string }>
           </h1>
 
           {reading ? (
-            <Card className="mt-6 p-5">
-              <Progress
-                ratio={ocr.overall}
-                label={
-                  ocr.status === 'model'
-                    ? t('readingTwice')
-                    : ocr.phase === 'orientation'
-                      ? t('findingOrientation')
-                      : t('reading')
-                }
-              />
-              <p className="mt-3 text-sm text-ink-500">{t('readingHint')}</p>
-            </Card>
+            /* The read, shown on the bill itself. The bar alone was what people read as a
+               hang — see the note in ScanningView. */
+            <ScanningView
+              progress={ocr}
+              rotation={scan.rotation}
+              lines={scan.lines}
+              found={scan.found}
+              photoUrl={photoUrl}
+              onCancel={() => {
+                abandoned.current = true;
+                setStopped(true);
+                setOcr(null);
+              }}
+            />
           ) : (
             <p className={`mt-2 flex items-start gap-2 text-lg leading-snug font-semibold ${bandTone}`}>
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
@@ -304,6 +348,14 @@ export default function ReviewPage({ params }: { params: Promise<{ id: string }>
               </svg>
               {bandHint}
             </p>
+          )}
+
+          {/* Cancelling is a choice, not a failure, so it gets a neutral notice rather than
+              the "could not read" one — the photo is fine and nothing was lost. */}
+          {stopped && (
+            <div className="mt-5">
+              <Notice tone="neutral">{t('scanStopped')}</Notice>
+            </div>
           )}
 
           {/* "We couldn't read this" is a different message from "this doesn't

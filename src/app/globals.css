@@ -374,6 +374,55 @@ html[lang="ne"] .label {
 }
 
 /* ============================================================
+   THE SCAN SWEEP
+   The liveness signal on the reading screen, and the only
+   moving thing during the two waits that cannot be measured:
+   PP-OCR's first-run model download, and the model round trip
+   after the device read has already landed.
+
+   It is deliberately separate from the progress bar. The bar
+   reports work and must never move without cause; the sweep
+   reports "still alive" and may move freely. A frozen bar reads
+   as broken, which is exactly the report this screen exists to
+   answer.
+   ============================================================ */
+
+.scan-sweep {
+  top: 0;
+  background: linear-gradient(
+    to bottom,
+    transparent,
+    color-mix(in srgb, var(--color-ok-fg) 22%, transparent),
+    color-mix(in srgb, var(--color-ok-fg) 55%, transparent),
+    color-mix(in srgb, var(--color-ok-fg) 22%, transparent),
+    transparent
+  );
+  animation: scan-sweep 2.1s ease-in-out infinite;
+}
+
+@keyframes scan-sweep {
+  0%   { transform: translateY(-6rem); opacity: 0; }
+  12%  { opacity: 1; }
+  88%  { opacity: 1; }
+  100% { transform: translateY(46vh); opacity: 0; }
+}
+
+/*
+  Reduced motion parks it mid-frame rather than hiding it.
+
+  The global rule below collapses every animation to 0.01ms, which would leave the sweep
+  stuck at its first keyframe — `opacity: 0`, i.e. invisible. On this screen the sweep is
+  the thing saying "working", so it has to survive as a static band instead of vanishing.
+*/
+@media (prefers-reduced-motion: reduce) {
+  .scan-sweep {
+    animation: none !important;
+    top: 40%;
+    opacity: 1;
+  }
+}
+
+/* ============================================================
    STICKY ACTION BAR
    One derived height for the fixed confirm bar, and the clearance
    every scrolling column above it needs.

@@ -55,6 +55,20 @@ export interface PipelineOptions {
 /** How many fields must land before a read counts as having worked. */
 const MIN_USEFUL_FIELDS = 2;
 
+/**
+ * How much of the bar the device read drives while the model is in flight.
+ *
+ * The two run in parallel, and only one of them can report anything: the model is a single
+ * opaque round trip, the device read has real phases. So the device read drives the bar and
+ * the last tenth is held back for the model's answer to land.
+ *
+ * This is the fix for the bug that made the whole screen look broken. `readBill` used to be
+ * called here with **no** progress callback at all, so on the path every scan actually takes
+ * — the model is configured in production — the only progress event in the entire read was a
+ * single tick at 0.5. The bar jumped to halfway and froze there for the duration.
+ */
+const DEVICE_SHARE = 0.9;
+
 const fieldCount = (bill: BillRecord | undefined) =>
   bill
     ? [bill.sellerPan, bill.billNo, bill.billDateAd, bill.total].filter(
@@ -66,7 +80,24 @@ export async function readAndApply(
   billId: string,
   options: PipelineOptions = {},
 ): Promise<PipelineResult> {
-  const { onProgress, isCancelled = () => false } = options;
+  const { onProgress: rawProgress, isCancelled = () => false } = options;
+
+  /*
+    Progress only ever goes forward.
+
+    There are two legs that can each report 0→1 — the device read that runs alongside the
+    model, and the fallback re-read when the model comes back too thin — and a bill that
+    takes the second path was sending the bar backwards from 90% to 55%. A bar that retreats
+    is worse than one that stalls: it reads as the work being undone.
+
+    Enforced here rather than at each call site, because it is a property of the whole read
+    and the call sites are exactly where it was got wrong.
+  */
+  let highest = 0;
+  const onProgress: PipelineOptions['onProgress'] = (progress) => {
+    highest = Math.max(highest, progress.overall);
+    rawProgress?.({ ...progress, overall: highest });
+  };
 
   const image = await getImage(billId);
   if (!image || isCancelled()) {
@@ -77,11 +108,19 @@ export async function readAndApply(
   let outcome: ReadOutcome = 'ok';
   let assistFailure: AssistFailure | undefined;
   let source: PipelineResult['source'] = 'ocr';
+  /**
+   * Where the closing device read starts from.
+   *
+   * Zero when the model was never available, so that read owns the whole bar. `DEVICE_SHARE`
+   * when the model branch already ran one, so the re-read continues into the tail instead of
+   * restarting a bar the user has already watched fill.
+   */
+  let deviceFloor = 0;
 
   if (await isAssistAvailable()) {
     try {
       if (isCancelled()) return { bill: undefined, outcome: 'ok', source: 'vlm' };
-      onProgress?.({ status: 'model', ratio: 0.5, phase: 'reading', overall: 0.5 });
+      onProgress({ status: 'model', ratio: 0, phase: 'reading', overall: 0 });
 
       /**
        * Both readers at once, and the device read is the *verifier*.
@@ -98,10 +137,24 @@ export async function readAndApply(
       const [model, device] = await Promise.all([
         assistedRead(image.blob),
         // A failed device read must never cost a good model read.
-        readBill(image.blob).catch(() => null),
+        //
+        // Its progress *is* wired through now: it is the only leg of this pair that can say
+        // anything about where it has got to, and it is doing real work the whole time the
+        // model call is open. Scaled into `DEVICE_SHARE` so the bar cannot claim to be
+        // finished while the model is still out.
+        readBill(image.blob, (progress) => {
+          if (isCancelled()) return;
+          onProgress({ ...progress, overall: progress.overall * DEVICE_SHARE });
+        }).catch(() => null),
       ]);
 
+      // From here on, a further read is a continuation rather than a fresh start.
+      deviceFloor = DEVICE_SHARE;
+
       if (isCancelled()) return { bill: undefined, outcome: 'ok', source: 'vlm' };
+
+      // Both readers are in. The remaining tenth is the merge and the write.
+      onProgress({ status: 'verifying', ratio: 1, phase: 'reading', overall: DEVICE_SHARE });
 
       saved = await applyExtraction(billId, model.fields, device?.extraction.boxes ?? {}, 'vlm', {
         // Either instrument vouching is enough: the server's evidence gate proves the value
@@ -132,7 +185,11 @@ export async function readAndApply(
 
   // The device read, either as the only option or because the model came back too thin.
   const read = await readBill(image.blob, (progress) => {
-    if (!isCancelled()) onProgress?.(progress);
+    if (isCancelled()) return;
+    onProgress({
+      ...progress,
+      overall: deviceFloor + progress.overall * (1 - deviceFloor),
+    });
   });
   if (isCancelled()) return { bill: saved, outcome, assistFailure, source };
 

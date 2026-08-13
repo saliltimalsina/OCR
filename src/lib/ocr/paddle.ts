@@ -64,6 +64,18 @@ const MODEL_SETS: Record<PaddleModels, { version: string; det: string; rec: stri
 const engines = new Map<PaddleModels, Promise<Engine>>();
 
 /**
+ * Whether an engine has already been built this session.
+ *
+ * The waiting screen needs this to tell the truth. PP-OCR's first run fetches its runtime
+ * and models from a CDN, which is the longest unmeasurable pause in the whole read — worth
+ * saying "this happens once" about. Every run after that only pays for inference, and
+ * repeating the first-run line then would be a claim the user can see is false.
+ */
+export function isPaddleWarm(models: PaddleModels = 'tiny'): boolean {
+  return engines.has(models);
+}
+
+/**
  * Load and initialise once.
  *
  * Deliberately lazy: the wasm runtime and the models are several megabytes, and most
